@@ -313,6 +313,10 @@ pub fn is_shell(pid: u32) -> bool {
     unsafe { GetWindowThreadProcessId(GetShellWindow(), Some(&mut p)) };
     pid == 0 || pid == p
 }
+/// Only the taskbar itself, not File Explorer windows or Explorer dialogs.
+pub fn is_taskbar_window(h: isize) -> bool {
+    matches!(class(hwnd(h)).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+}
 /// End a program, but never the desktop.
 pub fn end_task(pid: u32) -> bool {
     !is_shell(pid) && end(pid)

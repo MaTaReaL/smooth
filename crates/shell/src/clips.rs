@@ -254,9 +254,10 @@ impl App {
     /// Copy it, go back to the window the user was in, and press Ctrl+V there.
     pub fn paste(&mut self, id: u64) {
         let Some(k) = self.st.stash.get(id).map(|i| i.kind.clone()) else { return };
-        let to = self.before();
-        // Windows does not pass keys on to a program that may do more than we may.
-        let blocked = to == 0 || !wins::exists(to) || wins::is_shell(wins::pid(util::hwnd(to))) || wins::elevated(wins::pid(util::hwnd(to))) && !wins::elevated(std::process::id());
+        let front = wins::foreground();
+        let to = if front != 0 && !self.screens.iter().any(|s| s.input == front) { front } else { self.before() };
+        // Allow File Explorer windows & dialogs; only skip the taskbar itself or elevated windows we cannot send keys to.
+        let blocked = to == 0 || !wins::exists(to) || wins::is_taskbar_window(to) || wins::elevated(wins::pid(util::hwnd(to))) && !wins::elevated(std::process::id());
         if blocked || self.run.hands_off {
             return self.copy_item(id);
         }
