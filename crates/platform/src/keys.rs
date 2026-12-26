@@ -197,8 +197,7 @@ impl Machine {
         }
         if on.clips_open && !self.win && !self.alt {
             let ctrl = self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize];
-            let nav = matches!(v, VK_ESCAPE | VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT | VK_PRIOR | VK_NEXT | VK_RETURN | VK_DELETE)
-                || (ctrl && matches!(v, VK_TAB | VK_P | VK_C | VK_HOME | VK_END));
+            let nav = matches!(v, VK_ESCAPE | VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT | VK_PRIOR | VK_NEXT | VK_RETURN | VK_DELETE) || (ctrl && matches!(v, VK_TAB | VK_P | VK_C | VK_HOME | VK_END));
             if nav {
                 return Verdict { swallow: true, mask: false, key: down.then_some(Key::ClipsKey(vk, ctrl)) };
             }
@@ -243,7 +242,10 @@ fn mask_key() {
 
 fn press(v: VIRTUAL_KEY, up: bool) -> INPUT {
     let scan = unsafe { MapVirtualKeyW(v.0 as u32, MAPVK_VK_TO_VSC) as u16 };
-    INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: v, wScan: scan, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, dwExtraInfo: OURS, ..Default::default() } } }
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: v, wScan: scan, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, dwExtraInfo: OURS, ..Default::default() } },
+    }
 }
 /// Press Ctrl+V for the user, with hardware scan codes so Thai/non-Latin layouts and Electron apps always accept it.
 pub fn paste() {
