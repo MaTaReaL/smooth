@@ -20,6 +20,10 @@ pub enum Key {
     Search,
     /// Win+V: what was copied.
     Clips,
+    /// A navigation or action key pressed while Win+V is open without stealing focus.
+    ClipsKey(u16, bool),
+    /// A mouse click outside the Win+V overlay while it is open without stealing focus.
+    ClipsOutside,
     /// Alt+Tab pressed; true goes backwards.
     Switch(bool),
     /// Alt released: go to the chosen window.
@@ -37,6 +41,8 @@ pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
 /// Set by the shell while the window switcher is open.
 pub static SWITCHING: AtomicBool = AtomicBool::new(false);
+/// Set by the shell while Win+V is open without taking foreground focus.
+pub static CLIPS_OPEN: AtomicBool = AtomicBool::new(false);
 static THREAD: AtomicU32 = AtomicU32::new(0);
 /// When keys for a screenshot were pressed last, in milliseconds since the start of Windows; 0 for never.
 static SNIP: AtomicU64 = AtomicU64::new(0);
@@ -80,6 +86,7 @@ struct On {
     volume: bool,
     clips: bool,
     switching: bool,
+    clips_open: bool,
 }
 
 /// The modifiers as Windows sees them.
@@ -188,6 +195,14 @@ impl Machine {
             self.alt_kept = true;
             return Verdict { swallow: true, mask: false, key: down.then_some(Key::SwitchKey(vk)) };
         }
+        if on.clips_open && !self.win && !self.alt {
+            let ctrl = self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize];
+            let nav = matches!(v, VK_ESCAPE | VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT | VK_PRIOR | VK_NEXT | VK_RETURN | VK_DELETE)
+                || (ctrl && matches!(v, VK_TAB | VK_P | VK_C | VK_HOME | VK_END));
+            if nav {
+                return Verdict { swallow: true, mask: false, key: down.then_some(Key::ClipsKey(vk, ctrl)) };
+            }
+        }
         if self.win {
             if !self.alt && !self.down[VK_LCONTROL.0 as usize] && !self.down[VK_RCONTROL.0 as usize] {
                 let k = match vk {
@@ -227,17 +242,39 @@ fn mask_key() {
 }
 
 fn press(v: VIRTUAL_KEY, up: bool) -> INPUT {
-    INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: v, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, dwExtraInfo: OURS, ..Default::default() } } }
+    let scan = unsafe { MapVirtualKeyW(v.0 as u32, MAPVK_VK_TO_VSC) as u16 };
+    INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: v, wScan: scan, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, dwExtraInfo: OURS, ..Default::default() } } }
 }
-/// Press Ctrl+V for the user.
+/// Press Ctrl+V for the user, with hardware scan codes so Thai/non-Latin layouts and Electron apps always accept it.
 pub fn paste() {
     unsafe {
-        SendInput(&[press(VK_CONTROL, false), press(VK_V, false), press(VK_V, true), press(VK_CONTROL, true)], size_of::<INPUT>() as i32);
+        SendInput(&[press(VK_LCONTROL, false), press(VK_V, false), press(VK_V, true), press(VK_LCONTROL, true)], size_of::<INPUT>() as i32);
     }
 }
-/// Is something held down that would turn Ctrl+V into something else, or Enter, which would repeat?
+/// Is something held down that would turn Ctrl+V into something else, or Enter/mouse button still down?
 pub fn busy() -> bool {
-    [VK_LWIN, VK_RWIN, VK_SHIFT, VK_CONTROL, VK_MENU, VK_RETURN, VK_V].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)
+    [VK_LWIN, VK_RWIN, VK_SHIFT, VK_CONTROL, VK_MENU, VK_RETURN, VK_V, VK_LBUTTON].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)
+}
+
+unsafe extern "system" fn mouse_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe {
+        if code == HC_ACTION as i32 && CLIPS_OPEN.load(Relaxed) && matches!(w.0 as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN) {
+            let ms = &*(l.0 as *const MSLLHOOKSTRUCT);
+            let target = WindowFromPoint(ms.pt);
+            let mut pid = 0u32;
+            if !target.is_invalid() {
+                GetWindowThreadProcessId(target, Some(&mut pid));
+            }
+            if pid != std::process::id() {
+                STATE.with_borrow(|(_, post)| {
+                    if let Some(p) = post.as_ref() {
+                        p(Key::ClipsOutside);
+                    }
+                });
+            }
+        }
+        CallNextHookEx(None, code, w, l)
+    }
 }
 
 unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -246,7 +283,14 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
             if k.dwExtraInfo != OURS {
                 let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
-                let on = On { win: WIN.load(Relaxed), alt_tab: ALT_TAB.load(Relaxed), volume: VOLUME.load(Relaxed), clips: CLIPS.load(Relaxed), switching: SWITCHING.load(Relaxed) };
+                let on = On {
+                    win: WIN.load(Relaxed),
+                    alt_tab: ALT_TAB.load(Relaxed),
+                    volume: VOLUME.load(Relaxed),
+                    clips: CLIPS.load(Relaxed),
+                    switching: SWITCHING.load(Relaxed),
+                    clips_open: CLIPS_OPEN.load(Relaxed),
+                };
                 let v = STATE.with_borrow_mut(|(m, post)| {
                     let held = |v: VIRTUAL_KEY| GetAsyncKeyState(v.0 as i32) < 0;
                     let v = VIRTUAL_KEY(k.vkCode as u16);
@@ -293,12 +337,16 @@ pub fn start(post: Post<Key>) {
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
         STATE.set((Machine::default(), Some(post)));
         let h = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0);
+        let mh = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), None, 0);
         THREAD.store(GetCurrentThreadId(), Relaxed);
         let _ = tx.send(());
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {}
         if let Ok(h) = h {
             let _ = UnhookWindowsHookEx(h);
+        }
+        if let Ok(mh) = mh {
+            let _ = UnhookWindowsHookEx(mh);
         }
         THREAD.store(0, Relaxed);
     });
@@ -318,13 +366,14 @@ pub fn stop() {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         SWITCHING.store(false, Relaxed);
+        CLIPS_OPEN.store(false, Relaxed);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On = On { win: true, alt_tab: true, volume: true, clips: true, switching: false };
+    const ALL: On = On { win: true, alt_tab: true, volume: true, clips: true, switching: false, clips_open: false };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on)).collect()
     }
@@ -408,8 +457,16 @@ mod tests {
     }
     #[test]
     fn everything_off_changes_nothing() {
-        let off = On { win: false, alt_tab: false, volume: false, clips: false, switching: false };
+        let off = On { win: false, alt_tab: false, volume: false, clips: false, switching: false, clips_open: false };
         let v = run(&mut Machine::default(), &off, &[(LWIN, true), (0x31, true), (0x56, true), (LWIN, false), (ALT, true), (TAB, true), (ALT, false), (VK_VOLUME_UP.0, true)]);
         assert!(v.iter().all(|v| *v == Verdict::default()));
+    }
+    #[test]
+    fn clips_nav_without_focus() {
+        let on = On { clips_open: true, ..ALL };
+        let v = run(&mut Machine::default(), &on, &[(VK_DOWN.0, true), (VK_RETURN.0, true), (VK_ESCAPE.0, true)]);
+        assert_eq!(v[0], Verdict { swallow: true, mask: false, key: Some(Key::ClipsKey(VK_DOWN.0, false)) });
+        assert_eq!(v[1], Verdict { swallow: true, mask: false, key: Some(Key::ClipsKey(VK_RETURN.0, false)) });
+        assert_eq!(v[2], Verdict { swallow: true, mask: false, key: Some(Key::ClipsKey(VK_ESCAPE.0, false)) });
     }
 }

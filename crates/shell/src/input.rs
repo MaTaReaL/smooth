@@ -364,8 +364,13 @@ impl App {
             self.resume_tray_input(h);
         }
         // Using a panel that opened by itself makes it stay, and gives it the keyboard.
-        if self.soft && button == Button::Left && matches!(spot.act, Act::Field(_)) {
-            self.keep_open(h);
+        if button == Button::Left && matches!(spot.act, Act::Field(_)) {
+            if self.soft {
+                self.keep_open(h);
+            } else if self.panel() == Some(&What::Clips) && !self.active {
+                keys::CLIPS_OPEN.store(false, Relaxed);
+                win::focus(h);
+            }
         }
         win::capture(Some(h));
         self.grab = match (&spot.act, button) {
@@ -976,6 +981,20 @@ impl App {
             }
             Key::Search => toggle(self, What::Start),
             Key::Clips => toggle(self, What::Clips),
+            Key::ClipsKey(k, ctrl) => {
+                if self.panel() == Some(&What::Clips) {
+                    if VIRTUAL_KEY(k) == VK_ESCAPE {
+                        self.close(false);
+                    } else {
+                        self.clips_key(VIRTUAL_KEY(k), ctrl);
+                    }
+                }
+            }
+            Key::ClipsOutside => {
+                if self.panel() == Some(&What::Clips) && !self.active {
+                    self.close(false);
+                }
+            }
             Key::Quick => toggle(self, What::Quick(Quick::Main)),
             Key::Tray => {
                 self.open(What::Quick(Quick::Main), Some(self.here()), None);

@@ -149,7 +149,6 @@ impl App {
         self.st.drafts.insert(Field::Clips, TextBox::default());
         self.st.now = util::local_now();
         self.sort_clips(Sort::All);
-        self.set_field(Some(Field::Clips));
     }
     pub fn sort_clips(&mut self, s: Sort) {
         self.st.sort = s;
@@ -275,7 +274,9 @@ impl App {
             if !self.put(&k) {
                 return;
             }
-            wins::activate(p.to);
+            if wins::foreground() != p.to {
+                wins::activate(p.to);
+            }
         }
         if p.since.elapsed() > Duration::from_secs(3) || !wins::exists(p.to) {
             return self.say(tr("Copied"), tr("Ctrl+V puts it where you want it"));
@@ -283,8 +284,8 @@ impl App {
         if wins::foreground() != p.to {
             p.there = None;
         } else if !keys::busy() {
-            // The window needs a moment to give the keyboard to the field that had it.
-            if p.there.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(30) {
+            // Let clipboard listeners and key-up transitions settle before pressing Ctrl+V.
+            if p.there.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(35) {
                 return keys::paste();
             }
         }

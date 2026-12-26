@@ -829,6 +829,9 @@ impl App {
         if self.screens.iter().any(|s| s.input == h) || h == 0 {
             return;
         }
+        if self.panel() == Some(&What::Clips) && !self.active && h != wins::root_owner(self.before) {
+            self.close(false);
+        }
         if self.st.active != h {
             self.screen_time();
             self.st.active = h;
@@ -1507,14 +1510,23 @@ impl App {
             self.prepare(&what);
         }
         self.dirty |= topic::VIEW;
-        if what != What::Switcher && !self.run.hands_off {
-            if let Some(h) = self.screen(monitor).map(|s| s.input) {
-                let front = wins::foreground();
-                if front != h {
-                    if !self.screens.iter().any(|s| s.input == front) {
-                        self.before = front;
+        if matches!(what, What::Clips) && !self.run.hands_off {
+            let front = wins::foreground();
+            if !self.screens.iter().any(|s| s.input == front) {
+                self.before = front;
+            }
+            keys::CLIPS_OPEN.store(true, Relaxed);
+        } else {
+            keys::CLIPS_OPEN.store(false, Relaxed);
+            if what != What::Switcher && !self.run.hands_off {
+                if let Some(h) = self.screen(monitor).map(|s| s.input) {
+                    let front = wins::foreground();
+                    if front != h {
+                        if !self.screens.iter().any(|s| s.input == front) {
+                            self.before = front;
+                        }
+                        win::focus(h);
                     }
-                    win::focus(h);
                 }
             }
         }
@@ -1585,6 +1597,7 @@ impl App {
     }
     /// Close what is open. `back`: return the keyboard to whoever had it.
     pub fn close(&mut self, back: bool) {
+        keys::CLIPS_OPEN.store(false, Relaxed);
         self.clear_tray_menu();
         self.close_menu();
         self.shown.tip = None;
@@ -1618,6 +1631,7 @@ impl App {
         }
     }
     pub fn open_menu(&mut self, what: What, monitor: isize, x: f32, y: f32) {
+        keys::CLIPS_OPEN.store(false, Relaxed);
         self.clear_tray_menu();
         self.shown.tip = None;
         self.cancel(Tick::Tip);
