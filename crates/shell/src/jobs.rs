@@ -391,7 +391,11 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
     let (link, cfg) = (link.clone(), cfg.clone());
     thread("limits", move || {
         let f = claude_file();
-        let mut all: Vec<Plan> = std::fs::read_to_string(&f).ok().and_then(|t| usage::claude(&t, age(&f)?)).into_iter().collect();
+        let mut all: Vec<Plan> = vec![];
+        if cfg.antigravity {
+            all.extend(antigravity(cfg.antigravity_3p));
+        }
+        all.extend(std::fs::read_to_string(&f).ok().and_then(|t| usage::claude(&t, age(&f)?)));
         if cfg.codex {
             all.extend(codex());
         }
@@ -413,12 +417,15 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
             all.extend(own);
         }
         all = usage::merge(all);
-        // Claude and Codex first, accounts of one service together.
+        // Antigravity first (Weekly then 5h), then Claude and Codex, accounts of one service together.
         let maker: Vec<String> = all.iter().map(|p| p.maker.clone()).collect();
         all.sort_by_key(|p| match p.id.as_str() {
-            "claude" => 0,
-            "codex" => 1,
-            _ => 2 + maker.iter().position(|m| *m == p.maker).unwrap_or(0),
+            "antigravity_week" => 0,
+            "antigravity_5h" => 1,
+            "antigravity_3p" => 2,
+            "claude" => 3,
+            "codex" => 4,
+            _ => 5 + maker.iter().position(|m| *m == p.maker).unwrap_or(0),
         });
         link.send(Msg::Limits(all, found));
     });
@@ -434,6 +441,22 @@ fn fetched(url: &str) -> String {
     kept.retain(|k| k.0 != url);
     kept.push((url.into(), Instant::now(), text.clone()));
     text
+}
+fn antigravity(include_3p: bool) -> Vec<Plan> {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+    let exe = std::env::var_os("LOCALAPPDATA")
+        .map(|d| PathBuf::from(d).join(r"agy\bin\agy.exe"))
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| PathBuf::from("agy.exe"));
+    let Ok(out) = Command::new(exe).args(["usage", "--json"]).stdin(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW.0).output() else {
+        return vec![];
+    };
+    if !out.status.success() {
+        return vec![];
+    }
+    usage::antigravity(&String::from_utf8_lossy(&out.stdout), os::util::now(), include_3p)
 }
 fn codex() -> Option<Plan> {
     use std::io::{Read, Seek, SeekFrom};

@@ -354,6 +354,15 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Ai => {
             l.section(tr("Where the numbers come from"));
+            l.toggle("Antigravity", tr("Reads Gemini limits from your active Antigravity account"), cfg.ai.antigravity, |c| c.ai.antigravity ^= true);
+            if cfg.ai.antigravity {
+                l.toggle(
+                    tr("Claude / GPT limits in Antigravity"),
+                    tr("Also show third-party Claude and GPT quota from Antigravity"),
+                    cfg.ai.antigravity_3p,
+                    |c| c.ai.antigravity_3p ^= true,
+                );
+            }
             match st.found.t3 {
                 Some(n) => {
                     let sub = format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"]));

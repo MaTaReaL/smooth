@@ -96,7 +96,13 @@ pub fn seats(cfg: &Ai, plans: &[Plan]) -> Vec<Seat> {
             if first {
                 makers.push(&p.maker);
             }
-            cfg.accounts.get(&p.id).copied().unwrap_or(if first && makers.len() <= 3 { Seat::Bar } else { Seat::Panel })
+            let default = match p.id.as_str() {
+                "antigravity_week" | "antigravity_5h" => Seat::Bar,
+                "antigravity_3p" => Seat::Panel,
+                _ if first && makers.len() <= 3 => Seat::Bar,
+                _ => Seat::Panel,
+            };
+            cfg.accounts.get(&p.id).copied().unwrap_or(default)
         })
         .collect()
 }
@@ -220,6 +226,86 @@ pub fn t3(json: &str) -> Option<Plan> {
     })
 }
 
+/// Output of `agy usage --json`. Returns Weekly first, then 5h, plus optional Claude/GPT card.
+pub fn antigravity(json: &str, seen: i64, include_3p: bool) -> Vec<Plan> {
+    let Ok(v) = serde_json::from_str::<Value>(json) else { return vec![] };
+    if v.get("status").and_then(Value::as_str) != Some("SUCCESS") {
+        return vec![];
+    }
+    let Some(groups) = v.pointer("/command/data/groups").and_then(Value::as_array) else { return vec![] };
+    let mut gem_wk: Option<(Window, f64)> = None;
+    let mut gem_5h: Option<(Window, f64)> = None;
+    let mut third_wk: Option<Window> = None;
+    let mut third_5h: Option<Window> = None;
+
+    for g in groups {
+        let gname = g.get("name").and_then(Value::as_str).unwrap_or_default();
+        let is_gemini = gname.contains("Gemini");
+        let Some(buckets) = g.get("buckets").and_then(Value::as_array) else { continue };
+        for b in buckets {
+            let Some(rem) = num(b, &["remaining_fraction"]) else { continue };
+            let rem_pct = (rem * 100.0).clamp(0.0, 100.0);
+            let used = (100.0 - rem_pct) as f32;
+            let resets_at = b.get("reset_time").and_then(moment).unwrap_or(0);
+            let win_kind = b.get("window").and_then(Value::as_str).unwrap_or_default();
+            if win_kind == "weekly" {
+                let w = Window { label: String::new(), used, resets_at, length: 7 * DAY };
+                if is_gemini {
+                    gem_wk = Some((w, rem_pct));
+                } else {
+                    third_wk = Some(w);
+                }
+            } else if win_kind == "5h" {
+                let w = Window { label: String::new(), used, resets_at, length: 5 * 3600 };
+                if is_gemini {
+                    gem_5h = Some((w, rem_pct));
+                } else {
+                    third_5h = Some(w);
+                }
+            }
+        }
+    }
+
+    let mut out = vec![];
+    if let Some((wk, rem_wk)) = gem_wk {
+        let mut name = "Gemini Week".to_string();
+        if wk.resets_at > seen {
+            let hrs_wk = (wk.resets_at - seen) as f64 / 3600.0;
+            let (hrs_5h, rem_5h) = match &gem_5h {
+                Some((w5, r5)) => (((w5.resets_at - seen).clamp(0, 5 * 3600)) as f64 / 3600.0, *r5),
+                None => (0.0, 100.0),
+            };
+            const WK_PER_FULL_5H: f64 = 24.0;
+            let runway = (rem_wk / WK_PER_FULL_5H) * 5.0;
+            let cur_can = (rem_5h / 100.0) * WK_PER_FULL_5H;
+            let rem_after = (rem_wk - cur_can).max(0.0);
+            let slack = (hrs_wk - runway).min((hrs_wk - hrs_5h) - (rem_after / WK_PER_FULL_5H) * 5.0);
+            let pct_time = (hrs_wk / 168.0) * 100.0;
+            let on_track = rem_wk <= 5.0 || rem_wk <= pct_time || (rem_wk <= WK_PER_FULL_5H * 0.8 && slack > 6.0);
+            if !on_track && hrs_wk > 0.05 {
+                if slack <= 0.0 {
+                    name = format!("Gemini Week · {}", crate::i18n::tr("Past 5h cap"));
+                } else if slack <= 6.0 {
+                    name = format!("Gemini Week · {} {}", crate::i18n::tr("Use within"), crate::date::span((slack * 3600.0) as i64));
+                } else {
+                    name = format!("Gemini Week · {} {}", crate::i18n::tr("Use in"), crate::date::span((slack * 3600.0) as i64));
+                }
+            }
+        }
+        out.push(Plan { id: "antigravity_week".into(), name, maker: "Antigravity".into(), windows: vec![wk], seen, spare: 0 });
+    }
+    if let Some((w5, _)) = gem_5h {
+        out.push(Plan { id: "antigravity_5h".into(), name: "Gemini 5h".into(), maker: "Antigravity".into(), windows: vec![w5], seen, spare: 0 });
+    }
+    if include_3p {
+        let windows: Vec<_> = [third_wk, third_5h].into_iter().flatten().collect();
+        if !windows.is_empty() {
+            out.push(Plan { id: "antigravity_3p".into(), name: "Claude / GPT".into(), maker: "Antigravity".into(), windows, seen, spare: 0 });
+        }
+    }
+    out
+}
+
 /// Numbers somebody writes down for us: one account, a list of them, or `{"accounts": […]}`.
 /// `{"name": "…", "windows": [{"label": "…", "used": 42, "of": 100, "resets_at": …, "minutes": 10080}]}`
 pub fn own(json: &str, from: &str, seen: i64) -> Vec<Plan> {
@@ -319,6 +405,25 @@ mod tests {
         assert_eq!((w.current(18000).used, win(80.0, 0, 0).current(5).used), (0.0, 80.0));
         assert_eq!((w.gone(9000), w.gone(-1), w.gone(18000)), (Some(0.5), None, None));
         assert_eq!((win(30.0, 7 * DAY, 7 * DAY).runs_out(5 * DAY), win(9.0, 18000, 18000).runs_out(10), win(50.0, 0, 0).runs_out(5)), (None, None, None));
+    }
+    #[test]
+    fn reads_antigravity() {
+        let j = r#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
+            {"name":"Gemini Models","buckets":[
+                {"window":"weekly","remaining_fraction":0.75,"reset_time":"1970-01-04T00:00:00Z"},
+                {"window":"5h","remaining_fraction":0.80,"reset_time":"1970-01-01T04:00:00Z"}]},
+            {"name":"Claude and GPT models","buckets":[
+                {"window":"weekly","remaining_fraction":1.0},
+                {"window":"5h","remaining_fraction":1.0}]}]}}}"#;
+        let off = antigravity(j, 0, false);
+        assert_eq!(off.len(), 2);
+        assert_eq!((off[0].id.as_str(), off[1].id.as_str()), ("antigravity_week", "antigravity_5h"));
+        assert!((off[0].windows[0].used - 25.0).abs() < 0.1);
+        assert!((off[1].windows[0].used - 20.0).abs() < 0.1);
+        let on = antigravity(j, 0, true);
+        assert_eq!(on.len(), 3);
+        assert_eq!(on[2].id.as_str(), "antigravity_3p");
+        assert_eq!(on[2].windows.len(), 2);
     }
     #[test]
     fn says_it_once() {

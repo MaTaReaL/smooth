@@ -111,9 +111,17 @@ pub fn span(secs: i64) -> String {
     }
     let m = (secs.max(0) + 30) / 60;
     if m >= 1440 {
-        if th { format!("{} วัน {} ชม.", m / 1440, m / 60 % 24) } else { format!("{}d {}h", m / 1440, m / 60 % 24) }
+        if th {
+            format!("{} วัน {} ชม.", m / 1440, m / 60 % 24)
+        } else {
+            format!("{}d {}h", m / 1440, m / 60 % 24)
+        }
     } else if m >= 60 {
-        if th { format!("{} ชม. {} น.", m / 60, m % 60) } else { format!("{}h {}m", m / 60, m % 60) }
+        if th {
+            format!("{} ชม. {} น.", m / 60, m % 60)
+        } else {
+            format!("{}h {}m", m / 60, m % 60)
+        }
     } else if th {
         format!("{m} น.")
     } else {

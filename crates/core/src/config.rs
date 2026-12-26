@@ -273,6 +273,10 @@ pub struct Feeds {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Ai {
+    /// Read Gemini limits from the active Antigravity account.
+    pub antigravity: bool,
+    /// Also include third-party Claude / GPT limits reported by Antigravity.
+    pub antigravity_3p: bool,
     /// Read what T3 Code knows.
     pub t3: bool,
     pub codex: bool,
@@ -376,7 +380,18 @@ impl Default for Feeds {
 
 impl Default for Ai {
     fn default() -> Self {
-        Self { t3: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
+        Self {
+            antigravity: true,
+            antigravity_3p: false,
+            t3: true,
+            codex: true,
+            sources: vec![],
+            number: Number::Fullest,
+            count: Count::Left,
+            detail: Detail::Rings,
+            warn: true,
+            accounts: BTreeMap::new(),
+        }
     }
 }
 impl Ai {
