@@ -386,8 +386,18 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 let shown = cfg.shown(v);
                 f.gap(if any { 12.0 } else { 0.0 });
                 any = true;
-                f.add(20.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.5, 3.0, shown, load_color(&c, v), load_track(&c, v)));
-                f.gap(7.0);
+                let badge = if w.length > 0 && w.length <= 24 * 3600 {
+                    "⏳"
+                } else if w.length > 14 * 86400 {
+                    "🗓️"
+                } else {
+                    "📅"
+                };
+                f.add(24.0, |ui, r| {
+                    ui.p.ring(r.cx(), r.cy(), 10.5, 2.6, shown, load_color(&c, v), load_track(&c, v));
+                    ui.center(badge, r, 10.0, 400, c.text);
+                });
+                f.gap(6.0);
                 if cfg.detail == Detail::Names {
                     f.text(&p.name, 12.5, 400, c.dim);
                     f.gap(5.0);
