@@ -446,10 +446,7 @@ fn antigravity(include_3p: bool) -> Vec<Plan> {
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
     use windows::Win32::System::Threading::CREATE_NO_WINDOW;
-    let exe = std::env::var_os("LOCALAPPDATA")
-        .map(|d| PathBuf::from(d).join(r"agy\bin\agy.exe"))
-        .filter(|p| p.is_file())
-        .unwrap_or_else(|| PathBuf::from("agy.exe"));
+    let exe = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join(r"agy\bin\agy.exe")).filter(|p| p.is_file()).unwrap_or_else(|| PathBuf::from("agy.exe"));
     let Ok(out) = Command::new(exe).args(["usage", "--json"]).stdin(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW.0).output() else {
         return vec![];
     };

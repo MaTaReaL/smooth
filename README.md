@@ -1,6 +1,13 @@
 <p align="center"><img src="docs/images/banner.webp" width="100%" alt="The bar over three wallpapers: its glass takes their colours while the pill shows music, a message and the volume"></p>
-<h1 align="center">Smooth</h1>
+<h1 align="center">Smooth — Thai & Antigravity Edition</h1>
 <p align="center">A shell for Windows 11: a floating bar of glass islands, and one pill that grows into whatever you need.</p>
+
+> **เวอร์ชันภาษาไทย + รองรับ Google Antigravity เต็มรูปแบบ (GPL-3.0 Fork จาก [fursonek/smooth](https://github.com/fursonek/smooth))**
+> - 🇹🇭 **ภาษาไทย 100% ทั้งแอป** — แปลครบทุกหน้า ทุกเมนู วันที่/เดือน/หน่วยเวลาภาษาไทย และตรวจจับ Windows ภาษาไทยอัตโนมัติ
+> - 🚀 **รองรับ Google Antigravity เต็มรูปแบบ (Native ในตัวแอป)** — ดึงโควตา Gemini รายสัปดาห์ (ขึ้นก่อน) และรอบ 5 ชั่วโมงจากบัญชีที่ใช้งานอยู่ในแอป Antigravity อัตโนมัติ รองรับการสลับบัญชี พร้อมเลขนับถอยหลังจุดต้องเริ่มใช้ก่อนติดลิมิต 5 ชม.
+> - 📅⏳ **อิโมจิสีกลางวงแหวนบนแถบด้านล่าง** — แยกชัดเจนระหว่างรายสัปดาห์ (`📅`) และรอบ 5 ชั่วโมง (`⏳`)
+> - 🎛️ **สวิตช์เปิด/ปิดโควตา Claude / GPT ใน Antigravity** — ตั้งค่าได้ใน *การตั้งค่า → ลิมิต AI* (ค่าเริ่มต้นปิดไว้เพื่อโฟกัส Gemini)
+> - 📥 **ดาวน์โหลดไฟล์พร้อมใช้ (`smooth.exe`):** ไปที่ [Releases ล่าสุด](https://github.com/MaTaReaL/smooth/releases/latest) (ไฟล์ Rust ยังไม่มี Code Signing หาก Windows Defender เตือน `!ml` เป็น False Positive สามารถตรวจสอบ SHA-256 และซอร์สโค้ดเปิด 100% ได้ที่นี่)
 
 ![Dark theme: quick settings, home panel and Start above the bar](docs/images/dark.jpg)
 
